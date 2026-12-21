@@ -318,7 +318,7 @@
 
     // 5. ดัชนีความร้อน (Heat Index) - NOAA Rothfusz Regression (หน่วย °C)
     function calcHeatIndex(tempC, rh) {
-      if (tempC < 26.7) return { hi: tempC, level: "ปกติ (ต่ำกว่าเกณฑ์คำนวณ HI)" };
+      if (tempC < 26.7) return { hi: tempC, level: "ปกติ (ต่ำกว่าเกณฑ์คำนวณ HI)", color: "#34d399" };
       const T = (tempC * 9 / 5) + 32; // แปลงเป็น °F
       let hiF = -42.379 + 2.04901523 * T + 10.14333127 * rh
         - 0.22475541 * T * rh - 0.00683783 * T * T - 0.05481717 * rh * rh
@@ -327,10 +327,18 @@
       const hiC = (hiF - 32) * 5 / 9;
 
       let level = "เฝ้าระวัง";
-      if (hiC >= 52) level = "อันตรายมาก (ควรอยู่ในที่ร่ม)";
-      else if (hiC >= 42) level = "อันตราย (เสี่ยงฮีทสโตรก)";
-      else if (hiC >= 33) level = "เตือนภัย (หลีกเลี่ยงกลางแจ้งนาน)";
-      return { hi: hiC, level };
+      let color = "#fbbf24"; // เหลือง
+      if (hiC >= 52) {
+        level = "อันตรายมาก (ควรอยู่ในที่ร่ม)";
+        color = "#ef4444"; // แดง
+      } else if (hiC >= 42) {
+        level = "อันตราย (เสี่ยงฮีทสโตรก)";
+        color = "#f97316"; // ส้ม
+      } else if (hiC >= 33) {
+        level = "เตือนภัย (หลีกเลี่ยงกลางแจ้งนาน)";
+        color = "#fb923c"; // ส้มอ่อน
+      }
+      return { hi: hiC, level, color };
     }
 
     function formatTime(isoString) {
@@ -391,6 +399,7 @@
         document.getElementById("noteSpread").textContent = `ส่วนต่าง T − Td: ${spread.toFixed(2)} °C` + (spread < 2 ? " (ใกล้จุดอิ่มตัว/เสี่ยงหมอก)" : "");
         document.getElementById("valTw").textContent = tw.toFixed(2);
         document.getElementById("valHI").textContent = hiObj.hi.toFixed(2);
+        document.getElementById("valHI").style.color = hiObj.color;
         document.getElementById("noteHI").textContent = hiObj.level;
         document.getElementById("valVapor").textContent = `${vapor.e.toFixed(1)} / ${vapor.es.toFixed(1)}`;
         document.getElementById("noteVPD").textContent = `ส่วนขาดความดันไอ (VPD): ${vapor.vpd.toFixed(2)} kPa`;

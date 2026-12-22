@@ -1,12 +1,19 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>สถานีอากาศนาดูน มมส. Power by ESP32&BME280</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f172a">
+  <title>สถานีอากาศนาดูน มมส. | ESP32 + BME280</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
   <style>
     :root {
+      color-scheme: dark;
       --bg: #0f172a;
       --card: #1e293b;
       --border: #334155;
@@ -17,10 +24,11 @@
       --press: #a78bfa;
       --derived: #34d399;
       --warn: #fbbf24;
+      --danger: #f87171;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+      font-family: "Sarabun", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
       padding: 20px;
@@ -28,465 +36,686 @@
     }
     .container { max-width: 1120px; margin: 0 auto; }
     header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 24px;
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 24px;
     }
     h1 { font-size: 1.5rem; font-weight: 700; }
-    .subtitle { font-size: 0.875rem; color: var(--muted); }
+    .subtitle { font-size: .875rem; color: var(--muted); }
     .section-title {
-      font-size: 1rem;
-      font-weight: 600;
-      color: var(--muted);
-      margin: 20px 0 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    .toggle-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 16px;
-      margin: 20px 0 12px;
-      cursor: pointer;
-      user-select: none;
-      transition: border-color 0.2s;
-    }
-    .toggle-header:hover { border-color: #64748b; }
-    .toggle-title {
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    .toggle-arrow {
-      font-size: 0.9rem;
-      color: var(--muted);
-      transition: transform 0.25s ease;
-    }
-    .toggle-header.open .toggle-arrow {
-      transform: rotate(180deg);
-    }
-    .cards.collapsible-content {
-      display: none;
-    }
-    .cards.collapsible-content.open {
-      display: grid;
+      font-size: 1rem; font-weight: 600; color: var(--muted);
+      margin: 20px 0 12px; letter-spacing: .02em;
     }
     button {
-      background: #2563eb;
-      color: #fff;
-      border: none;
-      padding: 8px 16px;
-      border-radius: 8px;
-      font-size: 0.875rem;
-      cursor: pointer;
+      font-family: inherit; background: #2563eb; color: #fff; border: 0;
+      padding: 8px 16px; border-radius: 8px; font-size: .875rem; cursor: pointer;
     }
     button:hover { background: #1d4ed8; }
+    button:disabled { opacity: .55; cursor: wait; }
     .cards {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 14px;
-      margin-bottom: 16px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px; margin-bottom: 16px;
     }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
+    .card, .chart-box {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; min-width: 0;
     }
-    .card-label { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
-    .card-value { font-size: 1.85rem; font-weight: 700; }
-    .card-note { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
-    .unit { font-size: 0.95rem; font-weight: 400; color: var(--muted); }
+    .card-label { font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+    .card-value { font-size: 1.85rem; font-weight: 700; overflow-wrap: anywhere; }
+    .card-note { font-size: .78rem; color: var(--muted); margin-top: 4px; }
+    .unit { font-size: .95rem; font-weight: 400; color: var(--muted); }
     .temp-color { color: var(--temp); }
     .hum-color { color: var(--hum); }
     .press-color { color: var(--press); }
     .derived-color { color: var(--derived); }
     .warn-color { color: var(--warn); }
+    .toggle-header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 16px; margin: 20px 0 12px; cursor: pointer; user-select: none;
+    }
+    .toggle-header:hover { border-color: #64748b; }
+    .toggle-title { font-size: .9rem; font-weight: 600; color: var(--muted); }
+    .toggle-arrow { color: var(--muted); transition: transform .25s ease; }
+    .toggle-header.open .toggle-arrow { transform: rotate(180deg); }
+    .collapsible-content { display: none; }
+    .collapsible-content.open { display: grid; }
+    .range-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 20px 0 12px; }
+    .range-btn {
+      background: var(--card); color: var(--muted); border: 1px solid var(--border);
+      padding: 6px 14px; border-radius: 8px; font-size: .85rem;
+    }
+    .range-btn:hover { border-color: #64748b; color: var(--text); }
+    .range-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
     .charts {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 16px;
-      margin: 24px 0;
+      display: grid; grid-template-columns: 1fr; gap: 16px; margin: 24px 0;
     }
     @media (min-width: 850px) {
-      .charts { grid-template-columns: repeat(2, 1fr); }
+      .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .chart-full { grid-column: 1 / -1; }
     }
-    .chart-box {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
-    }
-    .chart-box h2 { font-size: 1rem; margin-bottom: 12px; color: var(--text); }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.85rem;
-    }
+    .chart-box h2 { font-size: 1rem; margin-bottom: 12px; }
+    .chart-wrap { position: relative; min-height: 250px; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
     th, td {
-      padding: 10px 10px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      white-space: nowrap;
+      padding: 10px; border-bottom: 1px solid var(--border);
+      text-align: left; white-space: nowrap;
     }
     th { color: var(--muted); font-weight: 600; }
-    .status-bar {
-      font-size: 0.8rem;
-      color: var(--muted);
-      margin-top: 8px;
+    .table-wrap { overflow-x: auto; }
+    .status-bar { font-size: .8rem; color: var(--muted); margin-top: 8px; }
+    .status-error { color: var(--danger); }
+    .status-ok { color: var(--derived); }
+    .empty { color: var(--muted); text-align: center; padding: 18px; }
+    @media (max-width: 600px) {
+      body { padding: 12px; }
+      h1 { font-size: 1.2rem; }
+      .card { padding: 14px; }
+      .card-value { font-size: 1.55rem; }
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <div>
-        <h1>สถานีอากาศนาดูน มมส. Power by ESP32&BME280</h1>
-        <div class="subtitle" id="lastUpdate">กำลังโหลดข้อมูล...</div>
-      </div>
-      <div>
-        <button onclick="loadData()">รีเฟรชข้อมูล</button>
-      </div>
-    </header>
+<div class="container">
+  <header>
+    <div>
+      <h1>สถานีอากาศนาดูน มมส.</h1>
+      <div class="subtitle">ESP32 + BME280 | <span id="lastUpdate">กำลังโหลดข้อมูล...</span></div>
+    </div>
+    <button id="refreshBtn" type="button" onclick="loadData()">รีเฟรชข้อมูล</button>
+  </header>
 
-    <div class="section-title">ค่าตรวจวัดโดยตรงจากเซนเซอร์ (Raw Data)</div>
-    <div class="cards">
-      <div class="card">
-        <div class="card-label">อุณหภูมิกระเปาะแห้ง (T)</div>
-        <div class="card-value temp-color"><span id="valTemp">--</span> <span class="unit">°C</span></div>
-      </div>
-      <div class="card">
-        <div class="card-label">ความชื้นสัมพัทธ์ (RH)</div>
-        <div class="card-value hum-color"><span id="valHum">--</span> <span class="unit">%RH</span></div>
-      </div>
-      <div class="card">
-        <div class="card-label">ความกดอากาศ ณ สถานี (P)</div>
-        <div class="card-value press-color"><span id="valPress">--</span> <span class="unit">hPa</span></div>
-        <div class="card-note">ความสูงสถานี: <span id="stationElev">164</span> ม. เหนือระดับน้ำทะเล</div>
-      </div>
+  <div class="section-title">ค่าตรวจวัดโดยตรงจากเซนเซอร์ (Raw Data)</div>
+  <div class="cards">
+    <div class="card">
+      <div class="card-label">อุณหภูมิกระเปาะแห้ง (T)</div>
+      <div class="card-value temp-color"><span id="valTemp">--</span> <span class="unit">°C</span></div>
     </div>
-
-    <div class="toggle-header" id="tmdToggle" onclick="toggleTMD()">
-      <span class="toggle-title">เทียบเคียงกับกรมอุตุนิยมวิทยา (TMD NWP Hourly)</span>
-      <span class="toggle-arrow">▼</span>
+    <div class="card">
+      <div class="card-label">ความชื้นสัมพัทธ์ (RH)</div>
+      <div class="card-value hum-color"><span id="valHum">--</span> <span class="unit">%RH</span></div>
     </div>
-    <div class="cards collapsible-content" id="tmdSection">
-      <div class="card">
-        <div class="card-label">อุณหภูมิ TMD (T)</div>
-        <div class="card-value temp-color"><span id="tmdTemp">--</span> <span class="unit">°C</span></div>
-        <div class="card-note" id="tmdDiffTemp">ส่วนต่าง (จิ๋ว − TMD): -- °C</div>
-      </div>
-      <div class="card">
-        <div class="card-label">ความชื้น TMD (RH)</div>
-        <div class="card-value hum-color"><span id="tmdHum">--</span> <span class="unit">%RH</span></div>
-        <div class="card-note" id="tmdDiffHum">ส่วนต่าง (จิ๋ว − TMD): -- %</div>
-      </div>
-      <div class="card">
-        <div class="card-label">เวลาข้อมูล TMD</div>
-        <div class="card-value" style="font-size:1.3rem;" id="tmdTime">--</div>
-        <div class="card-note" id="tmdLoc">พิกัดอ้างอิง: --</div>
-      </div>
-    </div>
-
-    <div class="toggle-header" id="derivedToggle" onclick="toggleDerived()">
-      <span class="toggle-title">ค่าคำนวณทางอุตุนิยมวิทยา (Derived Meteorological Parameters)</span>
-      <span class="toggle-arrow">▼</span>
-    </div>
-    <div class="cards collapsible-content" id="derivedSection">
-      <div class="card">
-        <div class="card-label">ความกดอากาศเทียบระดับน้ำทะเล (MSLP)</div>
-        <div class="card-value press-color"><span id="valMSLP">--</span> <span class="unit">hPa</span></div>
-        <div class="card-note">เทียบกับแผนที่อากาศ Isobar กรมอุตุฯ</div>
-      </div>
-      <div class="card">
-        <div class="card-label">จุดน้ำค้าง (Dew Point, Td)</div>
-        <div class="card-value derived-color"><span id="valTd">--</span> <span class="unit">°C</span></div>
-        <div class="card-note" id="noteSpread">ส่วนต่าง T − Td: -- °C</div>
-      </div>
-      <div class="card">
-        <div class="card-label">อุณหภูมิกระเปาะเปียก (Wet-Bulb, Tw)</div>
-        <div class="card-value derived-color"><span id="valTw">--</span> <span class="unit">°C</span></div>
-        <div class="card-note">ประมาณการด้วยสูตร Stull (2011)</div>
-      </div>
-      <div class="card">
-        <div class="card-label">ดัชนีความร้อน (Heat Index)</div>
-        <div class="card-value warn-color"><span id="valHI">--</span> <span class="unit">°C</span></div>
-        <div class="card-note" id="noteHI">เกณฑ์ NOAA / กรมอุตุฯ</div>
-      </div>
-      <div class="card">
-        <div class="card-label">ความดันไอน้ำจริง / อิ่มตัว (e / es)</div>
-        <div class="card-value hum-color"><span id="valVapor">--</span> <span class="unit">hPa</span></div>
-        <div class="card-note" id="noteVPD">ส่วนขาดความดันไอ (VPD): -- kPa</div>
-      </div>
-    </div>
-
-    <div class="charts">
-      <div class="chart-box">
-        <h2>แนวโน้มอุณหภูมิ & จุดน้ำค้าง (°C)</h2>
-        <canvas id="tempChart"></canvas>
-      </div>
-      <div class="chart-box">
-        <h2>แนวโน้มความชื้นสัมพัทธ์ (%RH)</h2>
-        <canvas id="humChart"></canvas>
-      </div>
-      <div class="chart-box chart-full">
-        <h2>แนวโน้มความกดอากาศ ณ สถานี vs MSLP (hPa)</h2>
-        <canvas id="pressChart"></canvas>
-      </div>
-    </div>
-
-    <div class="chart-box">
-      <h2>บันทึกข้อมูลล่าสุด (10 รายการ)</h2>
-      <div style="overflow-x: auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>เวลา (ICT,UTC+7)</th>
-              <th>T (°C)</th>
-              <th>Td (°C)</th>
-              <th>Tw (°C)</th>
-              <th>RH (%)</th>
-              <th>P สถานี (hPa)</th>
-              <th>MSLP (hPa)</th>
-              <th>HI (°C)</th>
-            </tr>
-          </thead>
-          <tbody id="dataTableBody"></tbody>
-        </table>
-      </div>
-      <div class="status-bar" id="statusBar"></div>
+    <div class="card">
+      <div class="card-label">ความกดอากาศ ณ สถานี (P)</div>
+      <div class="card-value press-color"><span id="valPress">--</span> <span class="unit">hPa</span></div>
+      <div class="card-note">ความสูงสถานี: <span id="stationElev">164</span> ม. เหนือระดับน้ำทะเล</div>
     </div>
   </div>
 
-  <script>
-    const API_URL = "https://script.google.com/macros/s/AKfycbwcfb8-lrlBcmtOepeHwAq_NgZew7oi6EWo32ksT3ShKSxYLSnVBblEEART7LkENayY/exec?limit=100";
+  <div class="toggle-header" id="tmdToggle" role="button" tabindex="0" aria-expanded="false" onclick="toggleSection('tmd')">
+    <span class="toggle-title">เทียบเคียงกับกรมอุตุนิยมวิทยา (TMD NWP Hourly)</span><span class="toggle-arrow">▼</span>
+  </div>
+  <div class="cards collapsible-content" id="tmdSection">
+    <div class="card">
+      <div class="card-label">อุณหภูมิ TMD (T)</div>
+      <div class="card-value temp-color"><span id="tmdTemp">--</span> <span class="unit">°C</span></div>
+      <div class="card-note" id="tmdDiffTemp">ส่วนต่าง (สถานี − TMD): -- °C</div>
+    </div>
+    <div class="card">
+      <div class="card-label">ความชื้น TMD (RH)</div>
+      <div class="card-value hum-color"><span id="tmdHum">--</span> <span class="unit">%RH</span></div>
+      <div class="card-note" id="tmdDiffHum">ส่วนต่าง (สถานี − TMD): -- %</div>
+    </div>
+    <div class="card">
+      <div class="card-label">เวลาข้อมูล TMD</div>
+      <div class="card-value" style="font-size:1.3rem" id="tmdTime">--</div>
+      <div class="card-note" id="tmdLoc">พิกัดอ้างอิง: --</div>
+      <div class="card-note" id="tmdStatus"></div>
+    </div>
+  </div>
 
-    // ความสูงสถานีเหนือระดับน้ำทะเลปานกลาง (เมตร) — ปรับแก้ได้ตามจุดติดตั้งจริง
-    const STATION_ELEVATION_M = 164;
+  <div class="toggle-header" id="derivedToggle" role="button" tabindex="0" aria-expanded="false" onclick="toggleSection('derived')">
+    <span class="toggle-title">ค่าคำนวณทางอุตุนิยมวิทยา (Derived Parameters)</span><span class="toggle-arrow">▼</span>
+  </div>
+  <div class="cards collapsible-content" id="derivedSection">
+    <div class="card">
+      <div class="card-label">ความกดอากาศเทียบระดับน้ำทะเล (Estimated MSLP)</div>
+      <div class="card-value press-color"><span id="valMSLP">--</span> <span class="unit">hPa</span></div>
+      <div class="card-note">ค่าประมาณจากสูตรบรรยากาศมาตรฐาน</div>
+    </div>
+    <div class="card">
+      <div class="card-label">จุดน้ำค้าง (Dew Point, Td)</div>
+      <div class="card-value derived-color"><span id="valTd">--</span> <span class="unit">°C</span></div>
+      <div class="card-note" id="noteSpread">ส่วนต่าง T − Td: -- °C</div>
+    </div>
+    <div class="card">
+      <div class="card-label">อุณหภูมิกระเปาะเปียก (Estimated Wet-Bulb, Tw)</div>
+      <div class="card-value derived-color"><span id="valTw">--</span> <span class="unit">°C</span></div>
+      <div class="card-note">ประมาณการด้วยสูตร Stull (2011)</div>
+    </div>
+    <div class="card">
+      <div class="card-label">ดัชนีความร้อน (Heat Index)</div>
+      <div class="card-value warn-color"><span id="valHI">--</span> <span class="unit">°C</span></div>
+      <div class="card-note" id="noteHI">ค่าประมาณตามสมการ NOAA</div>
+    </div>
+    <div class="card">
+      <div class="card-label">ความดันไอน้ำจริง / อิ่มตัว (e / es)</div>
+      <div class="card-value hum-color"><span id="valVapor">--</span> <span class="unit">hPa</span></div>
+      <div class="card-note" id="noteVPD">ส่วนขาดความดันไอ (VPD): -- kPa</div>
+    </div>
+  </div>
 
-    let tempChart, humChart, pressChart;
+  <div class="range-bar" aria-label="ตัวเลือกช่วงเวลา">
+    <button class="range-btn active" data-range="24h" onclick="setRange('24h', this)">24 ชม. ล่าสุด</button>
+    <button class="range-btn" data-range="1h" onclick="setRange('1h', this)">1 ชม. ล่าสุด</button>
+    <button class="range-btn" data-range="6h" onclick="setRange('6h', this)">6 ชม. ล่าสุด</button>
+    <button class="range-btn" data-range="today" onclick="setRange('today', this)">เฉพาะวันนี้</button>
+    <button class="range-btn" data-range="all" onclick="setRange('all', this)">ทั้งหมดที่โหลด</button>
+    <button class="range-btn active" id="fcToggleBtn" onclick="toggleForecast()">ซ่อนพยากรณ์</button>
+  </div>
 
-    function toggleDerived() {
-      document.getElementById("derivedToggle").classList.toggle("open");
-      document.getElementById("derivedSection").classList.toggle("open");
-    }
+  <div class="charts">
+    <div class="chart-box"><h2>แนวโน้มอุณหภูมิและจุดน้ำค้าง (°C)</h2><div class="chart-wrap"><canvas id="tempChart"></canvas></div></div>
+    <div class="chart-box"><h2>แนวโน้มความชื้นสัมพัทธ์ (%RH)</h2><div class="chart-wrap"><canvas id="humChart"></canvas></div></div>
+    <div class="chart-box chart-full"><h2>แนวโน้มความกดอากาศ ณ สถานี vs MSLP (hPa)</h2><div class="chart-wrap"><canvas id="pressChart"></canvas></div></div>
+  </div>
 
-    function toggleTMD() {
-      document.getElementById("tmdToggle").classList.toggle("open");
-      document.getElementById("tmdSection").classList.toggle("open");
-    }
+  <div class="chart-box">
+    <h2>บันทึกข้อมูลล่าสุด (10 รายการ)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>เวลา (ICT, UTC+7)</th><th>T (°C)</th><th>Td (°C)</th><th>Tw (°C)</th>
+          <th>RH (%)</th><th>P สถานี (hPa)</th><th>MSLP (hPa)</th><th>HI (°C)</th>
+        </tr></thead>
+        <tbody id="dataTableBody"><tr><td colspan="8" class="empty">กำลังโหลดข้อมูล...</td></tr></tbody>
+      </table>
+    </div>
+    <div class="status-bar" id="statusBar" aria-live="polite"></div>
+  </div>
+</div>
 
-    // 1. ความกดอากาศเทียบระดับน้ำทะเลปานกลาง (MSLP) - Barometric Formula
-    function calcMSLP(pStation, tempC, elevM) {
-      const T = tempC + 273.15;
-      return pStation * Math.pow(1 - (0.0065 * elevM) / (T + 0.0065 * elevM), -5.257);
-    }
+<script>
+"use strict";
 
-    // 2. จุดน้ำค้าง (Dew Point, Td) - Magnus-Tetens Formula
-    function calcDewPoint(tempC, rh) {
-      const a = 17.625, b = 243.04;
-      const alpha = Math.log(rh / 100) + (a * tempC) / (b + tempC);
-      return (b * alpha) / (a - alpha);
-    }
+if (typeof Chart !== "undefined") {
+  Chart.defaults.font.family = '"Sarabun", sans-serif';
+  Chart.defaults.color = "#cbd5e1";
+}
 
-    // 3. อุณหภูมิกระเปาะเปียก (Wet-Bulb, Tw) - Stull (2011)
-    function calcWetBulb(T, rh) {
-      return T * Math.atan(0.151977 * Math.pow(rh + 8.313659, 0.5))
-        + Math.atan(T + rh)
-        - Math.atan(rh - 1.676331)
-        + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh)
-        - 4.686035;
-    }
-
-    // 4. ความดันไออิ่มตัว (es), ความดันไอน้ำจริง (e), และ VPD
-    function calcVapor(tempC, rh) {
-      const es = 6.1094 * Math.exp((17.625 * tempC) / (tempC + 243.04)); // hPa
-      const e = es * (rh / 100); // hPa
-      const vpd = (es - e) / 10; // kPa
-      return { es, e, vpd };
-    }
-
-    // 5. ดัชนีความร้อน (Heat Index) - NOAA Rothfusz Regression (หน่วย °C)
-    function calcHeatIndex(tempC, rh) {
-      if (tempC < 26.7) return { hi: tempC, level: "ปกติ (ต่ำกว่าเกณฑ์คำนวณ HI)", color: "#34d399" };
-      const T = (tempC * 9 / 5) + 32; // แปลงเป็น °F
-      let hiF = -42.379 + 2.04901523 * T + 10.14333127 * rh
-        - 0.22475541 * T * rh - 0.00683783 * T * T - 0.05481717 * rh * rh
-        + 0.00122874 * T * T * rh + 0.00085282 * T * rh * rh
-        - 0.00000199 * T * T * rh * rh;
-      const hiC = (hiF - 32) * 5 / 9;
-
-      let level = "เฝ้าระวัง";
-      let color = "#fbbf24"; // เหลือง
-      if (hiC >= 52) {
-        level = "อันตรายมาก (ควรอยู่ในที่ร่ม)";
-        color = "#ef4444"; // แดง
-      } else if (hiC >= 42) {
-        level = "อันตราย (เสี่ยงฮีทสโตรก)";
-        color = "#f97316"; // ส้ม
-      } else if (hiC >= 33) {
-        level = "เตือนภัย (หลีกเลี่ยงกลางแจ้งนาน)";
-        color = "#fb923c"; // ส้มอ่อน
-      }
-      return { hi: hiC, level, color };
-    }
-
-    function formatTime(isoString) {
-      const d = new Date(isoString);
-      return d.toLocaleString("th-TH", {
-        timeZone: "Asia/Bangkok",
-        day: "2-digit",
-        month: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit"
-      });
-    }
-
-    function createMultiLineChart(ctx, labels, datasets) {
-      return new Chart(ctx, {
-        type: "line",
-        data: { labels, datasets },
-        options: {
-          responsive: true,
-          plugins: {
-            legend: { labels: { color: "#cbd5e1" } }
-          },
-          scales: {
-            x: { ticks: { color: "#94a3b8" }, grid: { color: "#33415555" } },
-            y: { ticks: { color: "#94a3b8" }, grid: { color: "#33415555" } }
-          }
-        }
-      });
-    }
-
-    async function loadData() {
-      const statusBar = document.getElementById("statusBar");
-      document.getElementById("stationElev").textContent = STATION_ELEVATION_M;
-      statusBar.textContent = "กำลังดึงข้อมูลจาก Google Sheets...";
-      try {
-        const res = await fetch(API_URL);
-        const json = await res.json();
-
-        if (!json.data || json.data.length === 0) {
-          document.getElementById("lastUpdate").textContent = "ยังไม่มีข้อมูลใน Sheet";
-          statusBar.textContent = "";
-          return;
-        }
-
-        const latest = json.latest;
-        const mslp = calcMSLP(latest.pressure, latest.temp, STATION_ELEVATION_M);
-        const td = calcDewPoint(latest.temp, latest.hum);
-        const tw = calcWetBulb(latest.temp, latest.hum);
-        const vapor = calcVapor(latest.temp, latest.hum);
-        const hiObj = calcHeatIndex(latest.temp, latest.hum);
-        const spread = latest.temp - td;
-
-        document.getElementById("valTemp").textContent = latest.temp.toFixed(2);
-        document.getElementById("valHum").textContent = latest.hum.toFixed(2);
-        document.getElementById("valPress").textContent = latest.pressure.toFixed(2);
-        document.getElementById("valMSLP").textContent = mslp.toFixed(2);
-        document.getElementById("valTd").textContent = td.toFixed(2);
-        document.getElementById("noteSpread").textContent = `ส่วนต่าง T − Td: ${spread.toFixed(2)} °C` + (spread < 2 ? " (ใกล้จุดอิ่มตัว/เสี่ยงหมอก)" : "");
-        document.getElementById("valTw").textContent = tw.toFixed(2);
-        document.getElementById("valHI").textContent = hiObj.hi.toFixed(2);
-        document.getElementById("valHI").style.color = hiObj.color;
-        document.getElementById("noteHI").textContent = hiObj.level;
-        document.getElementById("valVapor").textContent = `${vapor.e.toFixed(1)} / ${vapor.es.toFixed(1)}`;
-        document.getElementById("noteVPD").textContent = `ส่วนขาดความดันไอ (VPD): ${vapor.vpd.toFixed(2)} kPa`;
-
-        document.getElementById("lastUpdate").textContent =
-          `อัปเดตล่าสุด: ${formatTime(latest.timestamp)} น. (จำนวนข้อมูลที่แสดง ${json.count} รายการ)`;
-        loadTMD(latest);
-        const labels = json.data.map(row => formatTime(row.timestamp));
-        const temps = json.data.map(row => row.temp);
-        const tds = json.data.map(row => Number(calcDewPoint(row.temp, row.hum).toFixed(2)));
-        const hums = json.data.map(row => row.hum);
-        const press = json.data.map(row => row.pressure);
-        const mslps = json.data.map(row => Number(calcMSLP(row.pressure, row.temp, STATION_ELEVATION_M).toFixed(2)));
-
-        if (tempChart) tempChart.destroy();
-        if (humChart) humChart.destroy();
-        if (pressChart) pressChart.destroy();
-
-        tempChart = createMultiLineChart(document.getElementById("tempChart"), labels, [
-          { label: "อุณหภูมิ T (°C)", data: temps, borderColor: "#fb7185", backgroundColor: "#fb718522", fill: false, tension: 0.3, pointRadius: 3 },
-          { label: "จุดน้ำค้าง Td (°C)", data: tds, borderColor: "#34d399", backgroundColor: "#34d39922", fill: false, tension: 0.3, pointRadius: 2, borderDash: [4, 4] }
-        ]);
-
-        humChart = createMultiLineChart(document.getElementById("humChart"), labels, [
-          { label: "ความชื้น (%RH)", data: hums, borderColor: "#38bdf8", backgroundColor: "#38bdf822", fill: true, tension: 0.3, pointRadius: 3 }
-        ]);
-
-        pressChart = createMultiLineChart(document.getElementById("pressChart"), labels, [
-          { label: "ความกดอากาศ ณ สถานี (hPa)", data: press, borderColor: "#a78bfa", backgroundColor: "#a78bfa22", fill: false, tension: 0.3, pointRadius: 3 },
-          { label: "MSLP เทียบระดับน้ำทะเล (hPa)", data: mslps, borderColor: "#fbbf24", backgroundColor: "#fbbf2422", fill: false, tension: 0.3, pointRadius: 2, borderDash: [4, 4] }
-        ]);
-
-        const tbody = document.getElementById("dataTableBody");
-        tbody.innerHTML = "";
-        const recent = [...json.data].reverse().slice(0, 10);
-        recent.forEach(row => {
-          const rTd = calcDewPoint(row.temp, row.hum);
-          const rTw = calcWetBulb(row.temp, row.hum);
-          const rMslp = calcMSLP(row.pressure, row.temp, STATION_ELEVATION_M);
-          const rHI = calcHeatIndex(row.temp, row.hum).hi;
-          const tr = document.createElement("tr");
-          tr.innerHTML = `
-            <td>${formatTime(row.timestamp)}</td>
-            <td>${row.temp.toFixed(2)}</td>
-            <td>${rTd.toFixed(2)}</td>
-            <td>${rTw.toFixed(2)}</td>
-            <td>${row.hum.toFixed(2)}</td>
-            <td>${row.pressure.toFixed(2)}</td>
-            <td>${rMslp.toFixed(2)}</td>
-            <td>${rHI.toFixed(2)}</td>
-          `;
-          tbody.appendChild(tr);
-        });
-
-        statusBar.textContent = "ดึงข้อมูลสำเร็จเมื่อ " + new Date().toLocaleTimeString("th-TH");
-      } catch (err) {
-        statusBar.textContent = "เกิดข้อผิดพลาดในการดึงข้อมูล: " + err.message;
-      }
-    }
+const API_URL = "https://script.google.com/macros/s/AKfycbwcfb8-lrlBcmtOepeHwAq_NgZew7oi6EWo32ksT3ShKSxYLSnVBblEEART7LkENayY/exec?limit=500";
 const TMD_API_URL = API_URL.split("?")[0] + "?action=tmd";
+const STATION_ELEVATION_M = 164;
+const STATION_LAT = 16.2468;
+const STATION_LON = 103.2519;
+const FORECAST_HOURS = 12;
+const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+const OPEN_METEO_URL =
+  `https://api.open-meteo.com/v1/forecast?latitude=${STATION_LAT}&longitude=${STATION_LON}` +
+  `&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,pressure_msl` +
+  `&timezone=Asia%2FBangkok&forecast_days=2`;
 
-    async function loadTMD(localLatest) {
-      try {
-        const res = await fetch(TMD_API_URL);
-        const tmd = await res.json();
-        if (tmd.status !== "ok") return;
+let allData = [];
+let forecastData = [];
+let currentRange = "24h";
+let showForecast = true;
+let tempChart = null;
+let humChart = null;
+let pressChart = null;
+let isLoading = false;
 
-        document.getElementById("tmdTemp").textContent = Number(tmd.temp).toFixed(2);
-        document.getElementById("tmdHum").textContent = Number(tmd.hum).toFixed(2);
-        document.getElementById("tmdTime").textContent = formatTime(tmd.time) + " น.";
-        document.getElementById("tmdLoc").textContent =
-          `พิกัดอ้างอิง: ${tmd.location.lat.toFixed(4)}, ${tmd.location.lon.toFixed(4)}`;
+const $ = id => document.getElementById(id);
+const isFiniteNumber = value => Number.isFinite(Number(value));
+const numberOrNull = value => {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
 
-        if (localLatest) {
-          const dT = localLatest.temp - tmd.temp;
-          const dRH = localLatest.hum - tmd.hum;
-          document.getElementById("tmdDiffTemp").textContent =
-            `ส่วนต่าง (จิ๋ว − TMD): ${(dT > 0 ? "+" : "")}${dT.toFixed(2)} °C`;
-          document.getElementById("tmdDiffHum").textContent =
-            `ส่วนต่าง (จิ๋ว − TMD): ${(dRH > 0 ? "+" : "")}${dRH.toFixed(2)} %`;
+function setStatus(message, type = "") {
+  const el = $("statusBar");
+  el.textContent = message;
+  el.className = "status-bar" + (type ? " status-" + type : "");
+}
+
+function formatTime(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "เวลาไม่ถูกต้อง";
+  return d.toLocaleString("th-TH", {
+    timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit",
+    year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
+  });
+}
+
+function formatChartTime(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "--:--";
+  return d.toLocaleTimeString("th-TH", {
+    timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hour12: false
+  });
+}
+
+function parseTimestamp(value) {
+  if (!value) return NaN;
+  // Timestamp ที่ไม่มี timezone ให้ถือว่าเป็นเวลาไทย (ICT)
+  if (typeof value === "string" &&
+      /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(value)) {
+    return new Date(value.replace(" ", "T") + "+07:00").getTime();
+  }
+  return new Date(value).getTime();
+}
+
+function normalizeObservation(row) {
+  if (!row || typeof row !== "object") return null;
+  const timestamp = row.timestamp ?? row.time ?? row.datetime;
+  const timeMs = parseTimestamp(timestamp);
+  const temp = numberOrNull(row.temp ?? row.temperature);
+  const hum = numberOrNull(row.hum ?? row.humidity);
+  const pressure = numberOrNull(row.pressure ?? row.press);
+
+  if (!Number.isFinite(timeMs) || temp === null || hum === null || pressure === null) return null;
+  if (hum < 0 || hum > 100 || pressure <= 0) return null;
+
+  return {
+    timestamp: new Date(timeMs).toISOString(),
+    timeMs,
+    temp,
+    hum,
+    pressure
+  };
+}
+
+// Estimated sea-level pressure: standard-atmosphere approximation.
+// For operational meteorology, use a reduction method based on representative
+// mean virtual temperature through the station-to-sea-level layer.
+function calcMSLP(pStation, tempC, elevM) {
+  if (![pStation, tempC, elevM].every(Number.isFinite) || pStation <= 0) return NaN;
+  const lapse = 0.0065;
+  const t = tempC + 273.15;
+  const base = 1 - (lapse * elevM) / (t + lapse * elevM);
+  if (base <= 0) return NaN;
+  return pStation * Math.pow(base, -5.257);
+}
+
+function calcDewPoint(tempC, rh) {
+  if (![tempC, rh].every(Number.isFinite) || rh <= 0 || rh > 100) return NaN;
+  const a = 17.625, b = 243.04;
+  const alpha = Math.log(rh / 100) + (a * tempC) / (b + tempC);
+  return (b * alpha) / (a - alpha);
+}
+
+// Stull (2011) approximation; published validity range is approximately
+// -20 to 50 C and RH 5 to 99 percent.
+function calcWetBulb(tempC, rh) {
+  if (![tempC, rh].every(Number.isFinite) || rh < 5 || rh > 99 || tempC < -20 || tempC > 50) return NaN;
+  return tempC * Math.atan(0.151977 * Math.sqrt(rh + 8.313659))
+    + Math.atan(tempC + rh)
+    - Math.atan(rh - 1.676331)
+    + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh)
+    - 4.686035;
+}
+
+function calcVapor(tempC, rh) {
+  if (![tempC, rh].every(Number.isFinite) || rh < 0 || rh > 100) {
+    return { es: NaN, e: NaN, vpd: NaN };
+  }
+  const es = 6.1094 * Math.exp((17.625 * tempC) / (tempC + 243.04));
+  const e = es * rh / 100;
+  return { es, e, vpd: (es - e) / 10 };
+}
+
+// NOAA Rothfusz regression in Fahrenheit. NOAA recommends the regression
+// for qualifying hot/humid conditions; outside them this is only an estimate.
+function calcHeatIndex(tempC, rh) {
+  if (![tempC, rh].every(Number.isFinite) || rh < 0 || rh > 100) {
+    return { hi: NaN, level: "ข้อมูลไม่เพียงพอ", color: "#94a3b8" };
+  }
+  if (tempC < 26.7 || rh < 40) {
+    return { hi: tempC, level: "อุณหภูมิอากาศ (ต่ำกว่าเงื่อนไขสมการ HI)", color: "#34d399" };
+  }
+
+  const t = tempC * 9 / 5 + 32;
+  let hiF = -42.379 + 2.04901523 * t + 10.14333127 * rh
+    - 0.22475541 * t * rh - 0.00683783 * t * t - 0.05481717 * rh * rh
+    + 0.00122874 * t * t * rh + 0.00085282 * t * rh * rh
+    - 0.00000199 * t * t * rh * rh;
+
+  // NOAA low/high humidity adjustments
+  if (rh < 13 && t >= 80 && t <= 112) {
+    hiF -= ((13 - rh) / 4) * Math.sqrt((17 - Math.abs(t - 95)) / 17);
+  } else if (rh > 85 && t >= 80 && t <= 87) {
+    hiF += ((rh - 85) / 10) * ((87 - t) / 5);
+  }
+
+  const hi = (hiF - 32) * 5 / 9;
+  let level = "เฝ้าระวัง";
+  let color = "#fbbf24";
+  if (hi >= 52) { level = "อันตรายมาก"; color = "#ef4444"; }
+  else if (hi >= 42) { level = "อันตราย"; color = "#f97316"; }
+  else if (hi >= 33) { level = "เตือนภัย"; color = "#fb923c"; }
+  return { hi, level, color };
+}
+
+function toggleSection(name) {
+  const header = $(name + "Toggle");
+  const section = $(name + "Section");
+  const open = !section.classList.contains("open");
+  section.classList.toggle("open", open);
+  header.classList.toggle("open", open);
+  header.setAttribute("aria-expanded", String(open));
+}
+
+function setRange(range, button) {
+  currentRange = range;
+  document.querySelectorAll(".range-btn[data-range]").forEach(el => {
+    el.classList.toggle("active", el.dataset.range === range);
+  });
+  renderCharts();
+}
+
+function toggleForecast() {
+  showForecast = !showForecast;
+  const button = $("fcToggleBtn");
+  button.classList.toggle("active", showForecast);
+  button.textContent = showForecast ? "ซ่อนพยากรณ์" : "แสดงพยากรณ์";
+  renderCharts();
+}
+
+function filterByRange(data) {
+  if (!data.length || currentRange === "all") return data;
+  const now = Date.now();
+  if (currentRange === "today") {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+    return data.filter(row =>
+      new Date(row.timeMs).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }) === today
+    );
+  }
+  const hours = ({ "1h": 1, "6h": 6, "24h": 24 })[currentRange] ?? 24;
+  const cutoff = now - hours * 60 * 60 * 1000;
+  return data.filter(row => row.timeMs >= cutoff);
+}
+
+async function fetchJson(url, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function loadTMD(localLatest) {
+  try {
+    const tmd = await fetchJson(TMD_API_URL);
+    if (tmd.status !== "ok") throw new Error(tmd.message || "TMD ไม่มีข้อมูล");
+
+    const temp = numberOrNull(tmd.temp);
+    const hum = numberOrNull(tmd.hum);
+    if (temp === null || hum === null) throw new Error("รูปแบบข้อมูล TMD ไม่ถูกต้อง");
+
+    $("tmdTemp").textContent = temp.toFixed(2);
+    $("tmdHum").textContent = hum.toFixed(2);
+    $("tmdTime").textContent = formatTime(tmd.time) + " น.";
+    const lat = numberOrNull(tmd.location?.lat);
+    const lon = numberOrNull(tmd.location?.lon);
+    $("tmdLoc").textContent = lat !== null && lon !== null
+      ? `พิกัดอ้างอิง: ${lat.toFixed(4)}, ${lon.toFixed(4)}`
+      : "พิกัดอ้างอิง: ไม่มีข้อมูล";
+
+    if (localLatest) {
+      const dT = localLatest.temp - temp;
+      const dRH = localLatest.hum - hum;
+      $("tmdDiffTemp").textContent = `ส่วนต่าง (สถานี − TMD): ${dT > 0 ? "+" : ""}${dT.toFixed(2)} °C`;
+      $("tmdDiffHum").textContent = `ส่วนต่าง (สถานี − TMD): ${dRH > 0 ? "+" : ""}${dRH.toFixed(2)} %`;
+    }
+    $("tmdStatus").textContent = "โหลดข้อมูล TMD สำเร็จ";
+  } catch (error) {
+    $("tmdStatus").textContent = "โหลดข้อมูล TMD ไม่สำเร็จ: " + error.message;
+  }
+}
+
+async function loadForecast() {
+  try {
+    const fc = await fetchJson(OPEN_METEO_URL);
+    if (!fc.hourly?.time) throw new Error("ไม่พบข้อมูลรายชั่วโมง");
+
+    forecastData = fc.hourly.time.map((time, i) => {
+      const timeMs = parseTimestamp(time + ":00");
+      return {
+        timestamp: new Date(timeMs).toISOString(),
+        timeMs,
+        temp: numberOrNull(fc.hourly.temperature_2m?.[i]),
+        hum: numberOrNull(fc.hourly.relative_humidity_2m?.[i]),
+        td: numberOrNull(fc.hourly.dew_point_2m?.[i]),
+        mslp: numberOrNull(fc.hourly.pressure_msl?.[i])
+      };
+    }).filter(row => Number.isFinite(row.timeMs) &&
+      [row.temp, row.hum, row.td, row.mslp].every(v => v !== null));
+    return true;
+  } catch (error) {
+    forecastData = [];
+    console.warn("โหลดข้อมูล Open-Meteo ไม่สำเร็จ:", error);
+    return false;
+  }
+}
+
+function createChart(canvasId, labels, datasets, historicalLength) {
+  return new Chart($(canvasId), {
+    type: "line",
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      animation: false,
+      plugins: {
+        legend: {
+          labels: { color: "#cbd5e1", usePointStyle: true },
+          onClick(event, legendItem, legend) {
+            const chart = legend.chart;
+            const index = legendItem.datasetIndex;
+            chart.setDatasetVisibility(index, !chart.isDatasetVisible(index));
+            const hasVisibleForecast = chart.data.datasets.some((ds, i) =>
+              ds.isForecast && chart.isDatasetVisible(i)
+            );
+            chart.options.scales.x.max = hasVisibleForecast ? chart.data.labels.length - 1 : historicalLength - 1;
+            chart.update();
+          }
+        },
+        tooltip: { callbacks: {
+          title(items) { return items.length ? items[0].label : ""; }
+        }}
+      },
+      scales: {
+        x: {
+          min: 0,
+          max: labels.length - 1,
+          ticks: { color: "#94a3b8", maxTicksLimit: 7, maxRotation: 0 },
+          grid: { color: "#33415555" }
+        },
+        y: {
+          ticks: { color: "#94a3b8" },
+          grid: { color: "#33415555" }
         }
-      } catch (err) {
-        document.getElementById("tmdLoc").textContent = "โหลดข้อมูล TMD ไม่สำเร็จ";
       }
     }
-    loadData();
-    setInterval(loadData, 5 * 60 * 1000);
-  </script>
+  });
+}
+
+function renderCharts() {
+  if (!allData.length) return;
+
+  const filtered = filterByRange(allData);
+  const tbody = $("dataTableBody");
+
+  if (!filtered.length) {
+    [tempChart, humChart, pressChart].forEach(chart => chart?.destroy());
+    tempChart = humChart = pressChart = null;
+    tbody.innerHTML = '<tr><td colspan="8" class="empty">ไม่มีข้อมูลในช่วงเวลาที่เลือก</td></tr>';
+    $("lastUpdate").textContent = `ข้อมูลล่าสุดจากสถานี: ${formatTime(allData[allData.length - 1].timestamp)} น.`;
+    return;
+  }
+
+  const latestOverall = allData[allData.length - 1];
+  const lastFiltered = filtered[filtered.length - 1];
+  const futureFc = showForecast
+    ? forecastData.filter(row => row.timeMs > latestOverall.timeMs).slice(0, FORECAST_HOURS)
+    : [];
+
+  $("lastUpdate").textContent =
+    `ข้อมูลสถานีล่าสุด: ${formatTime(latestOverall.timestamp)} น. | แสดง ${filtered.length} รายการ` +
+    (showForecast ? ` + พยากรณ์ ${futureFc.length} ชั่วโมง` : "");
+
+  const histTemps = filtered.map(row => row.temp);
+  const histTds = filtered.map(row => calcDewPoint(row.temp, row.hum));
+  const histHums = filtered.map(row => row.hum);
+  const histPress = filtered.map(row => row.pressure);
+  const histMslps = filtered.map(row => calcMSLP(row.pressure, row.temp, STATION_ELEVATION_M));
+  const histLabels = filtered.map(row => formatChartTime(row.timestamp));
+
+  const fcLabels = futureFc.map(row => formatChartTime(row.timestamp));
+  const labels = [...histLabels, ...fcLabels];
+  const fcPad = new Array(filtered.length).fill(null);
+  const histPad = new Array(Math.max(0, filtered.length - 1)).fill(null);
+  const lastTemp = histTemps[histTemps.length - 1];
+  const lastTd = histTds[histTds.length - 1];
+  const lastHum = histHums[histHums.length - 1];
+  const lastMslp = histMslps[histMslps.length - 1];
+
+  const forecastLine = (label, values, color) => ({
+    label, data: [...histPad, values[0] ?? null, ...values.slice(1)],
+    borderColor: color, backgroundColor: color, fill: false, tension: .25,
+    pointRadius: 0, pointHoverRadius: 5, borderWidth: 2, borderDash: [6, 4],
+    spanGaps: false, isForecast: true
+  });
+
+  const fTemp = futureFc.map(row => row.temp);
+  const fTd = futureFc.map(row => row.td);
+  const fHum = futureFc.map(row => row.hum);
+  const fMslp = futureFc.map(row => row.mslp);
+
+  [tempChart, humChart, pressChart].forEach(chart => chart?.destroy());
+
+  tempChart = createChart("tempChart", labels, [
+    { label: "อุณหภูมิ T (°C)", data: [...histTemps, ...new Array(futureFc.length).fill(null)], borderColor: "#fb7185", backgroundColor: "#fb718522", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
+    { label: "จุดน้ำค้าง Td (°C)", data: [...histTds, ...new Array(futureFc.length).fill(null)], borderColor: "#34d399", backgroundColor: "#34d39922", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
+    ...(futureFc.length ? [
+      forecastLine("พยากรณ์ T (°C)", [lastTemp, ...fTemp], "#fb7185aa"),
+      forecastLine("พยากรณ์ Td (°C)", [lastTd, ...fTd], "#34d399aa")
+    ] : [])
+  ], filtered.length);
+
+  humChart = createChart("humChart", labels, [
+    { label: "ความชื้น (%RH)", data: [...histHums, ...new Array(futureFc.length).fill(null)], borderColor: "#38bdf8", backgroundColor: "#38bdf822", fill: true, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
+    ...(futureFc.length ? [forecastLine("พยากรณ์ RH (%)", [lastHum, ...fHum], "#38bdf8aa")] : [])
+  ], filtered.length);
+
+  pressChart = createChart("pressChart", labels, [
+    { label: "ความกดอากาศ ณ สถานี (hPa)", data: [...histPress, ...new Array(futureFc.length).fill(null)], borderColor: "#a78bfa", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
+    { label: "Estimated MSLP (hPa)", data: [...histMslps, ...new Array(futureFc.length).fill(null)], borderColor: "#fbbf24", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
+    ...(futureFc.length ? [forecastLine("พยากรณ์ MSLP (hPa)", [lastMslp, ...fMslp], "#fbbf24aa")] : [])
+  ], filtered.length);
+
+  tbody.innerHTML = "";
+  [...filtered].reverse().slice(0, 10).forEach(row => {
+    const td = calcDewPoint(row.temp, row.hum);
+    const tw = calcWetBulb(row.temp, row.hum);
+    const mslp = calcMSLP(row.pressure, row.temp, STATION_ELEVATION_M);
+    const hi = calcHeatIndex(row.temp, row.hum).hi;
+    const tr = document.createElement("tr");
+    const values = [
+      formatTime(row.timestamp),
+      row.temp.toFixed(2),
+      Number.isFinite(td) ? td.toFixed(2) : "--",
+      Number.isFinite(tw) ? tw.toFixed(2) : "--",
+      row.hum.toFixed(2),
+      row.pressure.toFixed(2),
+      Number.isFinite(mslp) ? mslp.toFixed(2) : "--",
+      Number.isFinite(hi) ? hi.toFixed(2) : "--"
+    ];
+    values.forEach(value => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      tr.appendChild(cell);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+function updateLatestCards(latest, count) {
+  const mslp = calcMSLP(latest.pressure, latest.temp, STATION_ELEVATION_M);
+  const td = calcDewPoint(latest.temp, latest.hum);
+  const tw = calcWetBulb(latest.temp, latest.hum);
+  const vapor = calcVapor(latest.temp, latest.hum);
+  const hi = calcHeatIndex(latest.temp, latest.hum);
+  const spread = latest.temp - td;
+
+  $("valTemp").textContent = latest.temp.toFixed(2);
+  $("valHum").textContent = latest.hum.toFixed(2);
+  $("valPress").textContent = latest.pressure.toFixed(2);
+  $("valMSLP").textContent = Number.isFinite(mslp) ? mslp.toFixed(2) : "--";
+  $("valTd").textContent = Number.isFinite(td) ? td.toFixed(2) : "--";
+  $("valTw").textContent = Number.isFinite(tw) ? tw.toFixed(2) : "--";
+  $("noteSpread").textContent = Number.isFinite(spread)
+    ? `ส่วนต่าง T − Td: ${spread.toFixed(2)} °C${spread < 2 ? " (ใกล้จุดอิ่มตัว)" : ""}`
+    : "ไม่สามารถคำนวณได้";
+  $("valHI").textContent = Number.isFinite(hi.hi) ? hi.hi.toFixed(2) : "--";
+  $("valHI").style.color = hi.color;
+  $("noteHI").textContent = hi.level;
+  $("valVapor").textContent = Number.isFinite(vapor.e) ? `${vapor.e.toFixed(1)} / ${vapor.es.toFixed(1)}` : "--";
+  $("noteVPD").textContent = Number.isFinite(vapor.vpd)
+    ? `ส่วนขาดความดันไอ (VPD): ${vapor.vpd.toFixed(2)} kPa`
+    : "VPD: ไม่สามารถคำนวณได้";
+  $("stationElev").textContent = STATION_ELEVATION_M;
+  $("lastUpdate").textContent = `ข้อมูลสถานีล่าสุด: ${formatTime(latest.timestamp)} น. (${count} รายการ)`;
+}
+
+async function loadData() {
+  if (isLoading) return;
+  isLoading = true;
+  $("refreshBtn").disabled = true;
+  setStatus("กำลังดึงข้อมูลจาก Google Sheets...");
+
+  try {
+    const json = await fetchJson(API_URL);
+    if (!Array.isArray(json.data) || json.data.length === 0) {
+      $("lastUpdate").textContent = "ยังไม่มีข้อมูลใน Google Sheets";
+      $("dataTableBody").innerHTML = '<tr><td colspan="8" class="empty">ยังไม่มีข้อมูล</td></tr>';
+      setStatus("ไม่พบข้อมูลจาก Google Sheets", "error");
+      return;
+    }
+
+    const normalized = json.data.map(normalizeObservation).filter(Boolean);
+    normalized.sort((a, b) => a.timeMs - b.timeMs);
+    // Remove duplicate timestamps so the chart does not draw duplicate points.
+    const unique = new Map(normalized.map(row => [row.timeMs, row]));
+    allData = [...unique.values()].sort((a, b) => a.timeMs - b.timeMs);
+
+    if (!allData.length) throw new Error("ไม่พบแถวข้อมูลที่มี timestamp, temp, hum และ pressure ถูกต้อง");
+
+    const latest = allData[allData.length - 1];
+    updateLatestCards(latest, allData.length);
+
+    // Run independent data sources concurrently; a failure in TMD/forecast
+    // must not prevent the local sensor observations from being displayed.
+    const results = await Promise.allSettled([
+      loadTMD(latest),
+      loadForecast()
+    ]);
+    renderCharts();
+
+    const forecastOk = results[1].status === "fulfilled" && forecastData.length > 0;
+    setStatus(
+      `โหลดข้อมูลสถานีสำเร็จ ${allData.length} รายการ | ${forecastOk ? "โหลดพยากรณ์สำเร็จ" : "พยากรณ์ยังไม่พร้อม"} | ตรวจสอบเมื่อ ${new Date().toLocaleTimeString("th-TH")}`,
+      "ok"
+    );
+  } catch (error) {
+    setStatus("เกิดข้อผิดพลาดในการดึงข้อมูล: " + error.message, "error");
+    console.error(error);
+  } finally {
+    isLoading = false;
+    $("refreshBtn").disabled = false;
+  }
+}
+
+if (typeof Chart === "undefined") {
+  setStatus("โหลด Chart.js ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตหรือ CDN", "error");
+} else {
+  loadData();
+  setInterval(loadData, REFRESH_INTERVAL_MS);
+}
+</script>
 </body>
 </html>

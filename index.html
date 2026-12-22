@@ -141,6 +141,37 @@
     </div>
   </div>
 
+  <div class="section-title">สรุปสถิติประจำวัน (รอบประกาศ 08:00 น.)</div>
+  <div class="cards" id="dailySummaryCards">
+    <div class="card">
+      <div class="card-label">อุณหภูมิสูงสุดวานนี้</div>
+      <div class="card-value temp-color"><span id="statYesterdayMax">--</span> <span class="unit">°C</span></div>
+      <div class="card-note" id="statYesterdayMaxTime">เวลา: --</div>
+    </div>
+    <div class="card">
+      <div class="card-label">อุณหภูมิต่ำสุดเช้าวันนี้</div>
+      <div class="card-value hum-color"><span id="statTodayMin">--</span> <span class="unit">°C</span></div>
+      <div class="card-note" id="statTodayMinTime">เวลา: --</div>
+    </div>
+    <div class="card">
+      <div class="card-label">ค่าตรวจวัดประจำวัน<br>(ข้อมูล 24 ชม. ย้อนหลังจาก 8.00 วันนี้)</div>
+      <div class="card-value" style="font-size:1.15rem; line-height:1.7">
+        จุดน้ำค้าง: <span class="derived-color" id="stat8amTd">--</span> °C<br>
+        ความชื้น: <span class="hum-color" id="stat8amRH">--</span> %<br>
+        ความกดอากาศ: <span class="press-color" id="stat8amMSLP">--</span> hPa
+      </div>
+      <div class="card-note" id="stat8amTime">อ้างอิงเวลา: --</div>
+    </div>
+    <div class="card">
+      <div class="card-label">พระอาทิตย์ขึ้น / ตก</div>
+      <div class="card-value" style="font-size:1.2rem; line-height:1.7">
+        ตกเย็นวันนี้: <span class="warn-color" id="statSunset">--</span> น.<br>
+        ขึ้นเช้าพรุ่งนี้: <span class="warn-color" id="statSunrise">--</span> น.
+      </div>
+      <div class="card-note">พิกัดสถานี (Open-Meteo)</div>
+    </div>
+  </div>
+
   <div class="toggle-header" id="tmdToggle" role="button" tabindex="0" aria-expanded="false" onclick="toggleSection('tmd')">
     <span class="toggle-title">เทียบเคียงกับกรมอุตุนิยมวิทยา (TMD NWP Hourly)</span><span class="toggle-arrow">▼</span>
   </div>
@@ -232,7 +263,7 @@ if (typeof Chart !== "undefined") {
   Chart.defaults.color = "#cbd5e1";
 }
 
-const API_URL = "https://script.google.com/macros/s/AKfycbwcfb8-lrlBcmtOepeHwAq_NgZew7oi6EWo32ksT3ShKSxYLSnVBblEEART7LkENayY/exec?limit=500";
+const API_URL = "https://script.google.com/macros/s/AKfycbwcfb8-lrlBcmtOepeHwAq_NgZew7oi6EWo32ksT3ShKSxYLSnVBblEEART7LkENayY/exec?limit=1000";
 const TMD_API_URL = API_URL.split("?")[0] + "?action=tmd";
 const STATION_ELEVATION_M = 164;
 const STATION_LAT = 16.2468;
@@ -242,10 +273,12 @@ const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const OPEN_METEO_URL =
   `https://api.open-meteo.com/v1/forecast?latitude=${STATION_LAT}&longitude=${STATION_LON}` +
   `&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,pressure_msl` +
+  `&daily=sunrise,sunset` +
   `&timezone=Asia%2FBangkok&forecast_days=2`;
 
 let allData = [];
 let forecastData = [];
+let sunTimes = { sunsetToday: "--:--", sunriseTomorrow: "--:--" };
 let currentRange = "24h";
 let showForecast = true;
 let tempChart = null;
@@ -483,7 +516,13 @@ async function loadForecast() {
       };
     }).filter(row => Number.isFinite(row.timeMs) &&
       [row.temp, row.hum, row.td, row.mslp].every(v => v !== null));
-    return true;
+    if (fc.daily?.sunset?.[0]) {
+    sunTimes.sunsetToday = formatChartTime(parseTimestamp(fc.daily.sunset[0]));
+    }
+    if (fc.daily?.sunrise?.[1]) {
+  sunTimes.sunriseTomorrow = formatChartTime(parseTimestamp(fc.daily.sunrise[1]));
+    }
+      return true;
   } catch (error) {
     forecastData = [];
     console.warn("โหลดข้อมูล Open-Meteo ไม่สำเร็จ:", error);
@@ -662,6 +701,59 @@ function updateLatestCards(latest, count) {
   $("lastUpdate").textContent = `ข้อมูลสถานีล่าสุด: ${formatTime(latest.timestamp)} น. (${count} รายการ)`;
 }
 
+function updateDailySummary() {
+  // อัปเดตเวลาพระอาทิตย์ขึ้น/ตก
+  $("statSunset").textContent = sunTimes.sunsetToday;
+  $("statSunrise").textContent = sunTimes.sunriseTomorrow;
+
+  if (!allData.length) return;
+
+  // กำหนดวันแบบ yyyy-mm-dd ตามเวลาไทย
+  const bkkDate = ms => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+  const nowMs = Date.now();
+  const todayStr = bkkDate(nowMs);
+  const yesterdayStr = bkkDate(nowMs - 24 * 60 * 60 * 1000);
+
+  // 1) อุณหภูมิสูงสุดวานนี้
+  const yesterdayRows = allData.filter(r => bkkDate(r.timeMs) === yesterdayStr);
+  if (yesterdayRows.length) {
+    const maxRow = yesterdayRows.reduce((a, b) => (b.temp > a.temp ? b : a));
+    $("statYesterdayMax").textContent = maxRow.temp.toFixed(1);
+    $("statYesterdayMaxTime").textContent = `เวลา: ${formatChartTime(maxRow.timeMs)} น.`;
+  } else {
+    $("statYesterdayMax").textContent = "--";
+    $("statYesterdayMaxTime").textContent = "ข้อมูลใน Sheet ไม่ถึงเมื่อวาน";
+  }
+
+  // 2) อุณหภูมิต่ำสุดเช้าวันนี้ (ก่อน 12:00 น. หรือทั้งวันจนถึงปัจจุบัน)
+  const todayRows = allData.filter(r => bkkDate(r.timeMs) === todayStr);
+  if (todayRows.length) {
+    const minRow = todayRows.reduce((a, b) => (b.temp < a.temp ? b : a));
+    $("statTodayMin").textContent = minRow.temp.toFixed(1);
+    $("statTodayMinTime").textContent = `เวลา: ${formatChartTime(minRow.timeMs)} น.`;
+  }
+
+  // 3) ค่าตรวจวัดรอบ 08:00 น. (หาจุดที่ใกล้ 08:00 น. ที่สุดของวันนี้)
+  const target8am = new Date(`${todayStr}T08:00:00+07:00`).getTime();
+  let best8am = null;
+  let minDiff = Infinity;
+  todayRows.forEach(r => {
+    const diff = Math.abs(r.timeMs - target8am);
+    if (diff < minDiff) { minDiff = diff; best8am = r; }
+  });
+
+  if (best8am && minDiff <= 60 * 60 * 1000) {
+    const td8 = calcDewPoint(best8am.temp, best8am.hum);
+    const mslp8 = calcMSLP(best8am.pressure, best8am.temp, STATION_ELEVATION_M);
+    $("stat8amTd").textContent = Number.isFinite(td8) ? td8.toFixed(1) : "--";
+    $("stat8amRH").textContent = best8am.hum.toFixed(0);
+    $("stat8amMSLP").textContent = Number.isFinite(mslp8) ? mslp8.toFixed(1) : "--";
+    $("stat8amTime").textContent = `อ้างอิงเวลา: ${formatChartTime(best8am.timeMs)} น.`;
+  } else {
+    $("stat8amTime").textContent = "ยังไม่มีข้อมูลรอบ 08:00 น. วันนี้";
+  }
+}
+
 async function loadData() {
   if (isLoading) return;
   isLoading = true;
@@ -695,6 +787,8 @@ async function loadData() {
       loadForecast()
     ]);
     renderCharts();
+    renderCharts();
+    updateDailySummary();
 
     const forecastOk = results[1].status === "fulfilled" && forecastData.length > 0;
     setStatus(

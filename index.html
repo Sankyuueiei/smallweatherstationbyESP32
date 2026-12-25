@@ -530,6 +530,19 @@ async function loadForecast() {
   }
 }
 
+  function movingAverage(data, windowSize = 5) {
+  return data.map((val, idx, arr) => {
+    if (val === null || val === undefined || isNaN(val)) return null;
+    const start = Math.max(0, idx - windowSize + 1);
+    const slice = arr
+      .slice(start, idx + 1)
+      .filter(v => v !== null && v !== undefined && !isNaN(v));
+    if (slice.length === 0) return null;
+    const sum = slice.reduce((a, b) => a + b, 0);
+    return Number((sum / slice.length).toFixed(2));
+  });
+}
+
 function createChart(canvasId, labels, datasets, historicalLength) {
   const smoothedDatasets = datasets.map(ds => {
     if (ds.isForecast) {

@@ -531,9 +531,21 @@ async function loadForecast() {
 }
 
 function createChart(canvasId, labels, datasets, historicalLength) {
+  const smoothedDatasets = datasets.map(ds => {
+    if (ds.isForecast) {
+      return { ...ds, tension: ds.tension ?? 0.4 };
+    }
+    return {
+      ...ds,
+      data: movingAverage(ds.data, 5), // ปรับเลข 5 เป็น 3 ถ้าอยากให้ตามค่าจริงไวขึ้น
+      tension: 0.4,
+      spanGaps: false
+    };
+  });
+
   return new Chart($(canvasId), {
     type: "line",
-    data: { labels, datasets },
+    data: { labels, datasets: smoothedDatasets },
     options: {
       responsive: true,
       maintainAspectRatio: false,

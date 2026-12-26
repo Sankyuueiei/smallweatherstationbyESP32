@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 
   <style>
     :root {
@@ -459,28 +459,35 @@ function calcHeatIndex(tempC, rh) {
   if (![tempC, rh].every(Number.isFinite) || rh < 0 || rh > 100) {
     return { hi: NaN, level: "ข้อมูลไม่เพียงพอ", color: "#94a3b8" };
   }
-  if (tempC < 26.7 || rh < 40) {
-    return { hi: tempC, level: "อุณหภูมิอากาศ (ต่ำกว่าเงื่อนไขสมการ HI)", color: "#34d399" };
-  }
 
   const t = tempC * 9 / 5 + 32;
-  let hiF = -42.379 + 2.04901523 * t + 10.14333127 * rh
-    - 0.22475541 * t * rh - 0.00683783 * t * t - 0.05481717 * rh * rh
-    + 0.00122874 * t * t * rh + 0.00085282 * t * rh * rh
-    - 0.00000199 * t * t * rh * rh;
+  // 1) ใช้สมการอย่างง่ายของ NOAA ก่อน
+  const simpleF = 0.5 * (t + 61.0 + (t - 68.0) * 1.2 + rh * 0.094);
+  const useFull = (simpleF + t) / 2 >= 80;
 
-  if (rh < 13 && t >= 80 && t <= 112) {
-    hiF -= ((13 - rh) / 4) * Math.sqrt((17 - Math.abs(t - 95)) / 17);
-  } else if (rh > 85 && t >= 80 && t <= 87) {
-    hiF += ((rh - 85) / 10) * ((87 - t) / 5);
+  let hiF = simpleF;
+  // 2) ถ้าค่าเฉลี่ย >= 80°F ค่อยใช้สมการ Rothfusz + เงื่อนไขปรับแก้ความชื้น
+  if (useFull) {
+    hiF = -42.379 + 2.04901523 * t + 10.14333127 * rh
+      - 0.22475541 * t * rh - 0.00683783 * t * t - 0.05481717 * rh * rh
+      + 0.00122874 * t * t * rh + 0.00085282 * t * rh * rh
+      - 0.00000199 * t * t * rh * rh;
+
+    if (rh < 13 && t >= 80 && t <= 112) {
+      hiF -= ((13 - rh) / 4) * Math.sqrt((17 - Math.abs(t - 95)) / 17);
+    } else if (rh > 85 && t >= 80 && t <= 87) {
+      hiF += ((rh - 85) / 10) * ((87 - t) / 5);
+    }
   }
 
   const hi = (hiF - 32) * 5 / 9;
-  let level = "เฝ้าระวัง";
-  let color = "#fbbf24";
+  let level = "ปกติ";
+  let color = "#34d399";
   if (hi >= 52) { level = "อันตรายมาก"; color = "#ef4444"; }
   else if (hi >= 42) { level = "อันตราย"; color = "#f97316"; }
   else if (hi >= 33) { level = "เตือนภัย"; color = "#fb923c"; }
+  else if (hi >= 27) { level = "เฝ้าระวัง"; color = "#fbbf24"; }
+
   return { hi, level, color };
 }
 

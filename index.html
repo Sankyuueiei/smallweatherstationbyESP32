@@ -86,6 +86,32 @@
     }
     .range-btn:hover { border-color: #64748b; color: var(--text); }
     .range-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .range-divider {
+      width: 1px;
+      height: 24px;
+      background: var(--border);
+      align-self: center;
+      margin: 0 4px;
+    }
+    .spinner {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    #refreshBtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
     .charts {
       display: grid; grid-template-columns: 1fr; gap: 16px; margin: 24px 0;
     }
@@ -112,13 +138,49 @@
       .card { padding: 14px; }
       .card-value { font-size: 1.55rem; }
     }
+    /* หน้าต่าง Loading Overlay เต็มจอ */
+    .loading-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      z-index: 9999;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .loading-overlay.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .loading-overlay .spinner-lg {
+      width: 42px;
+      height: 42px;
+      border: 4px solid rgba(248, 250, 252, 0.2);
+      border-top-color: #38bdf8;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    .loading-overlay .loading-text {
+      font-size: 0.95rem;
+      color: var(--text);
+    }
   </style>
 </head>
 <body>
+  <div class="loading-overlay" id="loadingOverlay" aria-live="polite">
+  <div class="spinner-lg"></div>
+  <div class="loading-text" id="loadingText">กำลังโหลดข้อมูลสถานีอากาศ...</div>
+</div>
 <div class="container">
   <header>
     <div>
-      <h1>สถานีอากาศนาดูน มมส.</h1>
+      <h1>สถานีอากาศนาดูน มมส. LAT16.2505, LON103.2459</h1>
       <div class="subtitle">ESP32 + BME280 | <span id="lastUpdate">กำลังโหลดข้อมูล...</span></div>
     </div>
     <button id="refreshBtn" type="button" onclick="loadData()">รีเฟรชข้อมูล</button>
@@ -173,7 +235,7 @@
   </div>
 
   <div class="toggle-header" id="tmdToggle" role="button" tabindex="0" aria-expanded="false" onclick="toggleSection('tmd')">
-    <span class="toggle-title">เทียบเคียงกับกรมอุตุนิยมวิทยา (TMD NWP Hourly)</span><span class="toggle-arrow">▼</span>
+    <span class="toggle-title">เทียบเคียงกับกรมอุตุนิยมวิทยา (TMD AWS มหาสารคาม)</span><span class="toggle-arrow">▼</span>
   </div>
   <div class="cards collapsible-content" id="tmdSection">
     <div class="card">
@@ -187,8 +249,14 @@
       <div class="card-note" id="tmdDiffHum">ส่วนต่าง (สถานี − TMD): -- %</div>
     </div>
     <div class="card">
-      <div class="card-label">เวลาข้อมูล TMD</div>
+      <div class="card-label">ความกดอากาศ TMD (P)</div>
+      <div class="card-value press-color"><span id="tmdPress">--</span> <span class="unit">hPa</span></div>
+      <div class="card-note" id="tmdDiffPress">ส่วนต่าง (สถานี − TMD): -- hPa</div>
+    </div>
+    <div class="card">
+      <div class="card-label">สถานีและเวลาข้อมูล TMD</div>
       <div class="card-value" style="font-size:1.3rem" id="tmdTime">--</div>
+      <div class="card-note" id="tmdStation">สถานี: --</div>
       <div class="card-note" id="tmdLoc">พิกัดอ้างอิง: --</div>
       <div class="card-note" id="tmdStatus"></div>
     </div>
@@ -231,7 +299,11 @@
     <button class="range-btn" data-range="6h" onclick="setRange('6h', this)">6 ชม. ล่าสุด</button>
     <button class="range-btn" data-range="today" onclick="setRange('today', this)">เฉพาะวันนี้</button>
     <button class="range-btn" data-range="all" onclick="setRange('all', this)">ทั้งหมดที่โหลด</button>
-    <button class="range-btn active" id="fcToggleBtn" onclick="toggleForecast()">ซ่อนพยากรณ์</button>
+    <span class="range-divider" aria-hidden="true"></span>
+    <button class="range-btn model-btn active" data-model="ecmwf" onclick="setForecastModel('ecmwf')">ECMWF</button>
+    <button class="range-btn model-btn" data-model="gfs" onclick="setForecastModel('gfs')">GFS</button>
+    <button class="range-btn model-btn" data-model="both" onclick="setForecastModel('both')">เทียบทั้งคู่</button>
+    <button class="range-btn model-btn" data-model="none" onclick="setForecastModel('none')">ซ่อนพยากรณ์</button>
   </div>
 
   <div class="charts">
@@ -265,6 +337,8 @@ if (typeof Chart !== "undefined") {
 
 const API_URL = "https://script.google.com/macros/s/AKfycbwcfb8-lrlBcmtOepeHwAq_NgZew7oi6EWo32ksT3ShKSxYLSnVBblEEART7LkENayY/exec?limit=1000";
 const TMD_API_URL = API_URL.split("?")[0] + "?action=tmd";
+const TMD_HISTORY_URL = API_URL.split("?")[0] + "?action=tmd_history&limit=500";
+let tmdHistory = [];
 const STATION_ELEVATION_M = 164;
 const STATION_LAT = 16.2468;
 const STATION_LON = 103.2519;
@@ -274,13 +348,14 @@ const OPEN_METEO_URL =
   `https://api.open-meteo.com/v1/forecast?latitude=${STATION_LAT}&longitude=${STATION_LON}` +
   `&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,pressure_msl` +
   `&daily=sunrise,sunset` +
+  `&models=ecmwf_ifs025,gfs_seamless` +
   `&timezone=Asia%2FBangkok&forecast_days=2`;
 
 let allData = [];
-let forecastData = [];
+let forecastData = { ecmwf: [], gfs: [] };
 let sunTimes = { sunsetToday: "--:--", sunriseTomorrow: "--:--" };
 let currentRange = "24h";
-let showForecast = true;
+let forecastModel = "ecmwf"; // "ecmwf" | "gfs" | "both" | "none"
 let tempChart = null;
 let humChart = null;
 let pressChart = null;
@@ -319,7 +394,6 @@ function formatChartTime(value) {
 
 function parseTimestamp(value) {
   if (!value) return NaN;
-  // Timestamp ที่ไม่มี timezone ให้ถือว่าเป็นเวลาไทย (ICT)
   if (typeof value === "string" &&
       /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(value)) {
     return new Date(value.replace(" ", "T") + "+07:00").getTime();
@@ -347,9 +421,6 @@ function normalizeObservation(row) {
   };
 }
 
-// Estimated sea-level pressure: standard-atmosphere approximation.
-// For operational meteorology, use a reduction method based on representative
-// mean virtual temperature through the station-to-sea-level layer.
 function calcMSLP(pStation, tempC, elevM) {
   if (![pStation, tempC, elevM].every(Number.isFinite) || pStation <= 0) return NaN;
   const lapse = 0.0065;
@@ -366,8 +437,6 @@ function calcDewPoint(tempC, rh) {
   return (b * alpha) / (a - alpha);
 }
 
-// Stull (2011) approximation; published validity range is approximately
-// -20 to 50 C and RH 5 to 99 percent.
 function calcWetBulb(tempC, rh) {
   if (![tempC, rh].every(Number.isFinite) || rh < 5 || rh > 99 || tempC < -20 || tempC > 50) return NaN;
   return tempC * Math.atan(0.151977 * Math.sqrt(rh + 8.313659))
@@ -386,8 +455,6 @@ function calcVapor(tempC, rh) {
   return { es, e, vpd: (es - e) / 10 };
 }
 
-// NOAA Rothfusz regression in Fahrenheit. NOAA recommends the regression
-// for qualifying hot/humid conditions; outside them this is only an estimate.
 function calcHeatIndex(tempC, rh) {
   if (![tempC, rh].every(Number.isFinite) || rh < 0 || rh > 100) {
     return { hi: NaN, level: "ข้อมูลไม่เพียงพอ", color: "#94a3b8" };
@@ -402,7 +469,6 @@ function calcHeatIndex(tempC, rh) {
     + 0.00122874 * t * t * rh + 0.00085282 * t * rh * rh
     - 0.00000199 * t * t * rh * rh;
 
-  // NOAA low/high humidity adjustments
   if (rh < 13 && t >= 80 && t <= 112) {
     hiF -= ((13 - rh) / 4) * Math.sqrt((17 - Math.abs(t - 95)) / 17);
   } else if (rh > 85 && t >= 80 && t <= 87) {
@@ -435,11 +501,11 @@ function setRange(range, button) {
   renderCharts();
 }
 
-function toggleForecast() {
-  showForecast = !showForecast;
-  const button = $("fcToggleBtn");
-  button.classList.toggle("active", showForecast);
-  button.textContent = showForecast ? "ซ่อนพยากรณ์" : "แสดงพยากรณ์";
+function setForecastModel(model) {
+  forecastModel = model;
+  document.querySelectorAll(".model-btn").forEach(el => {
+    el.classList.toggle("active", el.dataset.model === model);
+  });
   renderCharts();
 }
 
@@ -476,11 +542,15 @@ async function loadTMD(localLatest) {
 
     const temp = numberOrNull(tmd.temp);
     const hum = numberOrNull(tmd.hum);
+    const press = numberOrNull(tmd.pressure);
     if (temp === null || hum === null) throw new Error("รูปแบบข้อมูล TMD ไม่ถูกต้อง");
 
     $("tmdTemp").textContent = temp.toFixed(2);
     $("tmdHum").textContent = hum.toFixed(2);
+    $("tmdPress").textContent = press !== null ? press.toFixed(1) : "--";
     $("tmdTime").textContent = formatTime(tmd.time) + " น.";
+    $("tmdStation").textContent = tmd.station ? `สถานี: ${tmd.station}` : "สถานี: ไม่มีข้อมูล";
+
     const lat = numberOrNull(tmd.location?.lat);
     const lon = numberOrNull(tmd.location?.lon);
     $("tmdLoc").textContent = lat !== null && lon !== null
@@ -492,45 +562,94 @@ async function loadTMD(localLatest) {
       const dRH = localLatest.hum - hum;
       $("tmdDiffTemp").textContent = `ส่วนต่าง (สถานี − TMD): ${dT > 0 ? "+" : ""}${dT.toFixed(2)} °C`;
       $("tmdDiffHum").textContent = `ส่วนต่าง (สถานี − TMD): ${dRH > 0 ? "+" : ""}${dRH.toFixed(2)} %`;
+      if (press !== null) {
+        const dP = localLatest.pressure - press;
+        $("tmdDiffPress").textContent = `ส่วนต่าง (สถานี − TMD): ${dP > 0 ? "+" : ""}${dP.toFixed(2)} hPa`;
+      } else {
+        $("tmdDiffPress").textContent = "ส่วนต่าง (สถานี − TMD): -- hPa";
+      }
     }
-    $("tmdStatus").textContent = "โหลดข้อมูล TMD สำเร็จ";
+    $("tmdStatus").textContent = "โหลดข้อมูล TMD AWS สำเร็จ";
   } catch (error) {
     $("tmdStatus").textContent = "โหลดข้อมูล TMD ไม่สำเร็จ: " + error.message;
   }
 }
 
+async function loadTmdHistory() {
+  try {
+    const json = await fetchJson(TMD_HISTORY_URL);
+    if (json.status !== "ok" || !Array.isArray(json.data)) throw new Error("ไม่มีข้อมูล TMD ย้อนหลัง");
+    tmdHistory = json.data
+      .map(normalizeObservation)
+      .filter(Boolean)
+      .sort((a, b) => a.timeMs - b.timeMs);
+    return true;
+  } catch (error) {
+    tmdHistory = [];
+    console.warn("โหลดข้อมูล TMD ย้อนหลังไม่สำเร็จ:", error);
+    return false;
+  }
+}
+
 async function loadForecast() {
   try {
+    // 1. ดึงข้อมูลพยากรณ์อากาศ 2 โมเดล (ECMWF + GFS)
     const fc = await fetchJson(OPEN_METEO_URL);
     if (!fc.hourly?.time) throw new Error("ไม่พบข้อมูลรายชั่วโมง");
 
-    forecastData = fc.hourly.time.map((time, i) => {
-      const timeMs = parseTimestamp(time + ":00");
-      return {
-        timestamp: new Date(timeMs).toISOString(),
-        timeMs,
-        temp: numberOrNull(fc.hourly.temperature_2m?.[i]),
-        hum: numberOrNull(fc.hourly.relative_humidity_2m?.[i]),
-        td: numberOrNull(fc.hourly.dew_point_2m?.[i]),
-        mslp: numberOrNull(fc.hourly.pressure_msl?.[i])
-      };
-    }).filter(row => Number.isFinite(row.timeMs) &&
-      [row.temp, row.hum, row.td, row.mslp].every(v => v !== null));
-    if (fc.daily?.sunset?.[0]) {
-    sunTimes.sunsetToday = formatChartTime(parseTimestamp(fc.daily.sunset[0]));
+    const parseModel = (suffix) =>
+      fc.hourly.time.map((time, i) => {
+        const timeMs = parseTimestamp(time + ":00");
+        return {
+          timestamp: new Date(timeMs).toISOString(),
+          timeMs,
+          temp: numberOrNull(fc.hourly[`temperature_2m_${suffix}`]?.[i]),
+          hum: numberOrNull(fc.hourly[`relative_humidity_2m_${suffix}`]?.[i]),
+          td: numberOrNull(fc.hourly[`dew_point_2m_${suffix}`]?.[i]),
+          mslp: numberOrNull(fc.hourly[`pressure_msl_${suffix}`]?.[i])
+        };
+      }).filter(row => Number.isFinite(row.timeMs) &&
+        [row.temp, row.hum, row.td, row.mslp].every(v => v !== null));
+
+    forecastData = {
+      ecmwf: parseModel("ecmwf_ifs025"),
+      gfs: parseModel("gfs_seamless")
+    };
+
+    // 2. ดึงเวลาพระอาทิตย์ขึ้น/ตก (รองรับทั้งแบบมีและไม่มีชื่อโมเดลต่อท้าย)
+    const sunsetArr  = fc.daily?.sunset  || fc.daily?.sunset_ecmwf_ifs025  || fc.daily?.sunset_gfs_seamless;
+    const sunriseArr = fc.daily?.sunrise || fc.daily?.sunrise_ecmwf_ifs025 || fc.daily?.sunrise_gfs_seamless;
+
+    if (sunsetArr?.[0]) {
+      sunTimes.sunsetToday = formatChartTime(parseTimestamp(sunsetArr[0]));
     }
-    if (fc.daily?.sunrise?.[1]) {
-  sunTimes.sunriseTomorrow = formatChartTime(parseTimestamp(fc.daily.sunrise[1]));
+    if (sunriseArr?.[1]) {
+      sunTimes.sunriseTomorrow = formatChartTime(parseTimestamp(sunriseArr[1]));
     }
-      return true;
+
+    // ถ้ายังไม่เจอ ให้เรียกเฉพาะ sunrise/sunset แยกอีก 1 รอบ (ชัวร์ 100%)
+    if (sunTimes.sunsetToday === "--:--" || sunTimes.sunriseTomorrow === "--:--") {
+      const sunUrl =
+        `https://api.open-meteo.com/v1/forecast?latitude=${STATION_LAT}&longitude=${STATION_LON}` +
+        `&daily=sunrise,sunset&timezone=Asia%2FBangkok&forecast_days=2`;
+      const sun = await fetchJson(sunUrl);
+      if (sun.daily?.sunset?.[0]) {
+        sunTimes.sunsetToday = formatChartTime(parseTimestamp(sun.daily.sunset[0]));
+      }
+      if (sun.daily?.sunrise?.[1]) {
+        sunTimes.sunriseTomorrow = formatChartTime(parseTimestamp(sun.daily.sunrise[1]));
+      }
+    }
+
+    return true;
   } catch (error) {
-    forecastData = [];
+    forecastData = { ecmwf: [], gfs: [] };
     console.warn("โหลดข้อมูล Open-Meteo ไม่สำเร็จ:", error);
     return false;
   }
 }
 
-  function movingAverage(data, windowSize = 5) {
+function movingAverage(data, windowSize = 5) {
   return data.map((val, idx, arr) => {
     if (val === null || val === undefined || isNaN(val)) return null;
     const start = Math.max(0, idx - windowSize + 1);
@@ -550,7 +669,7 @@ function createChart(canvasId, labels, datasets, historicalLength) {
     }
     return {
       ...ds,
-      data: movingAverage(ds.data, 3), // ปรับเลข 5 เป็น 3 ถ้าอยากให้ตามค่าจริงไวขึ้น
+      data: movingAverage(ds.data, 5),
       tension: 0.4,
       spanGaps: false
     };
@@ -613,14 +732,22 @@ function renderCharts() {
   }
 
   const latestOverall = allData[allData.length - 1];
-  const lastFiltered = filtered[filtered.length - 1];
-  const futureFc = showForecast
-    ? forecastData.filter(row => row.timeMs > latestOverall.timeMs).slice(0, FORECAST_HOURS)
+  const showEcmwf = forecastModel === "ecmwf" || forecastModel === "both";
+  const showGfs   = forecastModel === "gfs"   || forecastModel === "both";
+
+  const futureEcmwf = showEcmwf
+    ? (forecastData.ecmwf || []).filter(row => row.timeMs > latestOverall.timeMs).slice(0, FORECAST_HOURS)
     : [];
+  const futureGfs = showGfs
+    ? (forecastData.gfs || []).filter(row => row.timeMs > latestOverall.timeMs).slice(0, FORECAST_HOURS)
+    : [];
+
+  const fcRef = futureEcmwf.length ? futureEcmwf : futureGfs;
+  const modelLabelMap = { ecmwf: "ECMWF", gfs: "GFS", both: "ECMWF vs GFS", none: "" };
 
   $("lastUpdate").textContent =
     `ข้อมูลสถานีล่าสุด: ${formatTime(latestOverall.timestamp)} น. | แสดง ${filtered.length} รายการ` +
-    (showForecast ? ` + พยากรณ์ ${futureFc.length} ชั่วโมง` : "");
+    (forecastModel !== "none" ? ` + พยากรณ์ ${fcRef.length} ชม. (${modelLabelMap[forecastModel]})` : "");
 
   const histTemps = filtered.map(row => row.temp);
   const histTds = filtered.map(row => calcDewPoint(row.temp, row.hum));
@@ -629,47 +756,84 @@ function renderCharts() {
   const histMslps = filtered.map(row => calcMSLP(row.pressure, row.temp, STATION_ELEVATION_M));
   const histLabels = filtered.map(row => formatChartTime(row.timestamp));
 
-  const fcLabels = futureFc.map(row => formatChartTime(row.timestamp));
+  const alignTmd = (getter) => {
+    if (!tmdHistory.length) return filtered.map(() => null);
+    return filtered.map(row => {
+      let best = null;
+      let minDiff = 20 * 60 * 1000;
+      for (const t of tmdHistory) {
+        const diff = Math.abs(t.timeMs - row.timeMs);
+        if (diff <= minDiff) { minDiff = diff; best = t; }
+      }
+      return best ? getter(best) : null;
+    });
+  };
+
+  const tmdTemps = alignTmd(r => r.temp);
+  const tmdTds   = alignTmd(r => calcDewPoint(r.temp, r.hum));
+  const tmdHums  = alignTmd(r => r.hum);
+  const tmdPress = alignTmd(r => r.pressure);
+
+  const fcLabels = fcRef.map(row => formatChartTime(row.timestamp));
   const labels = [...histLabels, ...fcLabels];
-  const fcPad = new Array(filtered.length).fill(null);
   const histPad = new Array(Math.max(0, filtered.length - 1)).fill(null);
+
   const lastTemp = histTemps[histTemps.length - 1];
   const lastTd = histTds[histTds.length - 1];
   const lastHum = histHums[histHums.length - 1];
   const lastMslp = histMslps[histMslps.length - 1];
 
-  const forecastLine = (label, values, color) => ({
-    label, data: [...histPad, values[0] ?? null, ...values.slice(1)],
-    borderColor: color, backgroundColor: color, fill: false, tension: .25,
-    pointRadius: 0, pointHoverRadius: 5, borderWidth: 2, borderDash: [6, 4],
-    spanGaps: false, isForecast: true
+  const forecastLine = (label, values, color, dash = [8, 4]) => ({
+    label,
+    data: [...histPad, values[0] ?? null, ...values.slice(1)],
+    borderColor: color,
+    backgroundColor: color,
+    fill: false,
+    tension: 0.25,
+    pointRadius: 0,
+    pointHoverRadius: 5,
+    borderWidth: 2,
+    borderDash: dash,
+    spanGaps: false,
+    isForecast: true
   });
-
-  const fTemp = futureFc.map(row => row.temp);
-  const fTd = futureFc.map(row => row.td);
-  const fHum = futureFc.map(row => row.hum);
-  const fMslp = futureFc.map(row => row.mslp);
 
   [tempChart, humChart, pressChart].forEach(chart => chart?.destroy());
 
   tempChart = createChart("tempChart", labels, [
-    { label: "อุณหภูมิ T (°C)", data: [...histTemps, ...new Array(futureFc.length).fill(null)], borderColor: "#fb7185", backgroundColor: "#fb718522", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
-    { label: "จุดน้ำค้าง Td (°C)", data: [...histTds, ...new Array(futureFc.length).fill(null)], borderColor: "#34d399", backgroundColor: "#34d39922", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
-    ...(futureFc.length ? [
-      forecastLine("พยากรณ์ T (°C)", [lastTemp, ...fTemp], "#fb7185aa"),
-      forecastLine("พยากรณ์ Td (°C)", [lastTd, ...fTd], "#34d399aa")
+    { label: "อุณหภูมิ T (°C)", data: [...histTemps, ...new Array(fcRef.length).fill(null)], borderColor: "#f43f5e", backgroundColor: "#f43f5e22", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2.5 },
+    { label: "จุดน้ำค้าง Td (°C)", data: [...histTds, ...new Array(fcRef.length).fill(null)], borderColor: "#22c55e", backgroundColor: "#22c55e22", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2.5 },
+    ...(tmdHistory.length ? [
+      { label: "TMD AWS: T (°C)", data: [...tmdTemps, ...new Array(fcRef.length).fill(null)], borderColor: "#fb923c", backgroundColor: "#fb923c", fill: false, tension: .2, pointRadius: 2, pointHoverRadius: 5, borderWidth: 1.8, borderDash: [4, 2], spanGaps: true, isForecast: true },
+      { label: "TMD AWS: Td (°C)", data: [...tmdTds, ...new Array(fcRef.length).fill(null)], borderColor: "#2dd4bf", backgroundColor: "#2dd4bf", fill: false, tension: .2, pointRadius: 2, pointHoverRadius: 5, borderWidth: 1.8, borderDash: [4, 2], spanGaps: true, isForecast: true }
+    ] : []),
+    ...(futureEcmwf.length ? [
+      forecastLine("ECMWF: T (°C)", [lastTemp, ...futureEcmwf.map(r => r.temp)], "#facc15", [8, 4]),
+      forecastLine("ECMWF: Td (°C)", [lastTd, ...futureEcmwf.map(r => r.td)], "#38bdf8", [8, 4])
+    ] : []),
+    ...(futureGfs.length ? [
+      forecastLine("GFS: T (°C)", [lastTemp, ...futureGfs.map(r => r.temp)], "#e2e8f0", [2, 4]),
+      forecastLine("GFS: Td (°C)", [lastTd, ...futureGfs.map(r => r.td)], "#c084fc", [2, 4])
     ] : [])
   ], filtered.length);
 
   humChart = createChart("humChart", labels, [
-    { label: "ความชื้น (%RH)", data: [...histHums, ...new Array(futureFc.length).fill(null)], borderColor: "#38bdf8", backgroundColor: "#38bdf822", fill: true, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
-    ...(futureFc.length ? [forecastLine("พยากรณ์ RH (%)", [lastHum, ...fHum], "#38bdf8aa")] : [])
+    { label: "ความชื้น (%RH)", data: [...histHums, ...new Array(fcRef.length).fill(null)], borderColor: "#38bdf8", backgroundColor: "#38bdf822", fill: true, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2.5 },
+    ...(tmdHistory.length ? [
+      { label: "TMD AWS: RH (%)", data: [...tmdHums, ...new Array(fcRef.length).fill(null)], borderColor: "#818cf8", backgroundColor: "#818cf8", fill: false, tension: .2, pointRadius: 2, pointHoverRadius: 5, borderWidth: 1.8, borderDash: [4, 2], spanGaps: true, isForecast: true }
+    ] : []),
+    ...(futureEcmwf.length ? [forecastLine("ECMWF: RH (%)", [lastHum, ...futureEcmwf.map(r => r.hum)], "#facc15", [8, 4])] : []),
+    ...(futureGfs.length ? [forecastLine("GFS: RH (%)", [lastHum, ...futureGfs.map(r => r.hum)], "#f472b6", [2, 4])] : [])
   ], filtered.length);
 
   pressChart = createChart("pressChart", labels, [
-    { label: "ความกดอากาศ ณ สถานี (hPa)", data: [...histPress, ...new Array(futureFc.length).fill(null)], borderColor: "#a78bfa", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
-    { label: "Estimated MSLP (hPa)", data: [...histMslps, ...new Array(futureFc.length).fill(null)], borderColor: "#fbbf24", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2 },
-    ...(futureFc.length ? [forecastLine("พยากรณ์ MSLP (hPa)", [lastMslp, ...fMslp], "#fbbf24aa")] : [])
+    { label: "ความกดอากาศ ณ สถานี (hPa)", data: [...histPress, ...new Array(fcRef.length).fill(null)], borderColor: "#a78bfa", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2.5 },
+    { label: "Estimated MSLP (hPa)", data: [...histMslps, ...new Array(fcRef.length).fill(null)], borderColor: "#fbbf24", fill: false, tension: .25, pointRadius: 0, pointHoverRadius: 5, borderWidth: 2.5 },
+    ...(tmdHistory.length ? [
+      { label: "TMD AWS: P (hPa)", data: [...tmdPress, ...new Array(fcRef.length).fill(null)], borderColor: "#e879f9", backgroundColor: "#e879f9", fill: false, tension: .2, pointRadius: 2, pointHoverRadius: 5, borderWidth: 1.8, borderDash: [4, 2], spanGaps: true, isForecast: true }
+    ] : []),
+    ...(futureEcmwf.length ? [forecastLine("ECMWF: MSLP (hPa)", [lastMslp, ...futureEcmwf.map(r => r.mslp)], "#34d399", [8, 4])] : []),
+    ...(futureGfs.length ? [forecastLine("GFS: MSLP (hPa)", [lastMslp, ...futureGfs.map(r => r.mslp)], "#f472b6", [2, 4])] : [])
   ], filtered.length);
 
   tbody.innerHTML = "";
@@ -727,19 +891,16 @@ function updateLatestCards(latest, count) {
 }
 
 function updateDailySummary() {
-  // อัปเดตเวลาพระอาทิตย์ขึ้น/ตก
   $("statSunset").textContent = sunTimes.sunsetToday;
   $("statSunrise").textContent = sunTimes.sunriseTomorrow;
 
   if (!allData.length) return;
 
-  // กำหนดวันแบบ yyyy-mm-dd ตามเวลาไทย
   const bkkDate = ms => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
   const nowMs = Date.now();
   const todayStr = bkkDate(nowMs);
   const yesterdayStr = bkkDate(nowMs - 24 * 60 * 60 * 1000);
 
-  // 1) อุณหภูมิสูงสุดวานนี้
   const yesterdayRows = allData.filter(r => bkkDate(r.timeMs) === yesterdayStr);
   if (yesterdayRows.length) {
     const maxRow = yesterdayRows.reduce((a, b) => (b.temp > a.temp ? b : a));
@@ -750,7 +911,6 @@ function updateDailySummary() {
     $("statYesterdayMaxTime").textContent = "ข้อมูลใน Sheet ไม่ถึงเมื่อวาน";
   }
 
-  // 2) อุณหภูมิต่ำสุดเช้าวันนี้ (ก่อน 12:00 น. หรือทั้งวันจนถึงปัจจุบัน)
   const todayRows = allData.filter(r => bkkDate(r.timeMs) === todayStr);
   if (todayRows.length) {
     const minRow = todayRows.reduce((a, b) => (b.temp < a.temp ? b : a));
@@ -758,7 +918,6 @@ function updateDailySummary() {
     $("statTodayMinTime").textContent = `เวลา: ${formatChartTime(minRow.timeMs)} น.`;
   }
 
-  // 3) ค่าตรวจวัดรอบ 08:00 น. (หาจุดที่ใกล้ 08:00 น. ที่สุดของวันนี้)
   const target8am = new Date(`${todayStr}T08:00:00+07:00`).getTime();
   let best8am = null;
   let minDiff = Infinity;
@@ -782,7 +941,11 @@ function updateDailySummary() {
 async function loadData() {
   if (isLoading) return;
   isLoading = true;
-  $("refreshBtn").disabled = true;
+  const refreshBtn = $("refreshBtn");
+  const overlay = $("loadingOverlay");
+  refreshBtn.disabled = true;
+  refreshBtn.innerHTML = '<span class="spinner"></span>กำลังโหลด...';
+  overlay.classList.add("show"); // <-- เปิดหน้าหมุนเต็มจอ
   setStatus("กำลังดึงข้อมูลจาก Google Sheets...");
 
   try {
@@ -796,7 +959,6 @@ async function loadData() {
 
     const normalized = json.data.map(normalizeObservation).filter(Boolean);
     normalized.sort((a, b) => a.timeMs - b.timeMs);
-    // Remove duplicate timestamps so the chart does not draw duplicate points.
     const unique = new Map(normalized.map(row => [row.timeMs, row]));
     allData = [...unique.values()].sort((a, b) => a.timeMs - b.timeMs);
 
@@ -805,17 +967,17 @@ async function loadData() {
     const latest = allData[allData.length - 1];
     updateLatestCards(latest, allData.length);
 
-    // Run independent data sources concurrently; a failure in TMD/forecast
-    // must not prevent the local sensor observations from being displayed.
     const results = await Promise.allSettled([
       loadTMD(latest),
-      loadForecast()
+      loadForecast(),
+      loadTmdHistory()
     ]);
-    renderCharts();
     renderCharts();
     updateDailySummary();
 
-    const forecastOk = results[1].status === "fulfilled" && forecastData.length > 0;
+    const forecastOk =
+      results[1].status === "fulfilled" &&
+      (forecastData.ecmwf.length > 0 || forecastData.gfs.length > 0);
     setStatus(
       `โหลดข้อมูลสถานีสำเร็จ ${allData.length} รายการ | ${forecastOk ? "โหลดพยากรณ์สำเร็จ" : "พยากรณ์ยังไม่พร้อม"} | ตรวจสอบเมื่อ ${new Date().toLocaleTimeString("th-TH")}`,
       "ok"
@@ -825,7 +987,9 @@ async function loadData() {
     console.error(error);
   } finally {
     isLoading = false;
-    $("refreshBtn").disabled = false;
+    refreshBtn.disabled = false;
+    refreshBtn.textContent = "รีเฟรชข้อมูล";
+    overlay.classList.remove("show"); // <-- ปิดเมื่อโหลดเสร็จ
   }
 }
 

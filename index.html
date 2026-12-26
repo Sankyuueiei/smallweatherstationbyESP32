@@ -550,7 +550,7 @@ function createChart(canvasId, labels, datasets, historicalLength) {
     }
     return {
       ...ds,
-      data: movingAverage(ds.data, 5), // ปรับเลข 5 เป็น 3 ถ้าอยากให้ตามค่าจริงไวขึ้น
+      data: movingAverage(ds.data, 3), // ปรับเลข 5 เป็น 3 ถ้าอยากให้ตามค่าจริงไวขึ้น
       tension: 0.4,
       spanGaps: false
     };
